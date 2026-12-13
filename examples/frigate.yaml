@@ -2,7 +2,8 @@
 # У Home Assistant вкажіть rtsp://IP_СЕРВЕРА_FRIGATE:8554/pprpc_0a16
 go2rtc:
   streams:
-    pprpc_0a16: []
+    # Залиште порожній рядок у лапках. Frigate може видалити потік зі списком [].
+    pprpc_0a16: ""
 
 cameras:
   pprpc_0a16:

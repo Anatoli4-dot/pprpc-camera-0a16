@@ -22,15 +22,31 @@ This fork uses the separate Home Assistant domain `pprpc_camera_0a16`. It create
 
 Based on [DevLn/PPRPC Camera](https://github.com/DevLn/pprpc_camera) and [DevLn/aiopprpc](https://github.com/DevLn/aiopprpc), both under the Apache License 2.0. The bundled client carries the fragmented MJPEG fix.
 
-## Live view and timestamps
+## Live view, timestamps and display proportions
 
 Snapshots, live MJPEG, manual `camera.turn_on` and the optional RTSP publisher
 share one PPRPC video session. Each releases its own reference. The last viewer
 stops video. In a Picture Entity card, set `camera_view: live` for continuous video.
 
 **Show date and time** defaults to on. It stamps the local Home Assistant time
-when the frame is processed, independently of the camera clock. Turn it off in
-the integration options to pass the original JPEG through without re-encoding.
+when the frame is processed, independently of the camera clock.
+
+Under **Settings → Devices & services → PPRPC Camera 0A16 → Configure**, set
+**Display aspect ratio** for each camera. Saving reloads the camera.
+
+| Mode | What a player that reads the metadata displays |
+| --- | --- |
+| Auto (default) | The proportions signalled by the original JPEG, even with the timestamp on |
+| 4:3 | The previous stamped view on a 640×480 camera |
+| 16:9 | A widescreen view of the same frame |
+
+On the tested 0A16, FFmpeg reads the original 640×480 JPEG as 16:9. If round
+objects look stretched after updating, select **4:3**. These settings change
+display metadata only. The field of view and pixel dimensions stay the same.
+Without a timestamp, Auto passes through the exact original JPEG and the
+other modes update its header without re-encoding. RTSP carries the display
+ratio in H.264. Some browsers, WebRTC clients and Frigate previews may ignore
+it. Check the RTSP stream in VLC with the player's aspect ratio set to Default.
 
 ## Audio and video quality
 
@@ -57,8 +73,11 @@ at the cost of additional bandwidth and storage.
 ## Frigate and RTSP
 
 1. Merge [the example](examples/frigate.yaml) into the existing Frigate
-   configuration. Restart Frigate. The empty go2rtc stream accepts an incoming
-   RTSP publisher. Make TCP port 8554 reachable from Home Assistant on your LAN.
+   configuration. Keep `pprpc_0a16: ""` under `go2rtc.streams`. Frigate can
+   drop an empty list (`[]`) when generating the go2rtc configuration. Restart
+   Frigate. The empty string reserves the stream for the incoming RTSP publisher.
+   For Docker bridge networking, publish `8554:8554/tcp` on the Frigate service
+   and recreate the container. Allow Home Assistant to reach this port on the LAN.
 2. In Home Assistant, go to **Settings → Devices & services → PPRPC Camera 0A16
    → Configure**. Set **RTSP destination** to
    `rtsp://FRIGATE_HOST:8554/pprpc_0a16`, replacing FRIGATE_HOST with the

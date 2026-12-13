@@ -32,6 +32,8 @@ from .config_helpers import (
     get_status_poll_interval,
 )
 from .const import (
+    ASPECT_RATIOS,
+    CONF_ASPECT_RATIO,
     CONF_IDLE_DISCONNECT_DELAY,
     CONF_INFO_POLL_INTERVAL,
     CONF_RTSP_AUDIO,
@@ -39,6 +41,7 @@ from .const import (
     CONF_STATUS_POLL_INTERVAL,
     CONF_TIMESTAMP,
     CONF_WEBRTC,
+    DEFAULT_ASPECT_RATIO,
     DOMAIN,
     LOGGER,
     SOURCE_DISCOVERY_CONFIRM,
@@ -246,6 +249,17 @@ class PPRPCCameraOptionsFlowHandler(OptionsFlowWithReload):
                 vol.Required(
                     CONF_TIMESTAMP, default=current.get(CONF_TIMESTAMP, True)
                 ): selector.BooleanSelector(),
+                vol.Required(
+                    CONF_ASPECT_RATIO, default=current.get(CONF_ASPECT_RATIO, DEFAULT_ASPECT_RATIO)
+                ): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=[
+                            {"value": DEFAULT_ASPECT_RATIO, "label": "Auto"},
+                            *({"value": ratio, "label": ratio} for ratio in ASPECT_RATIOS),
+                        ],
+                        mode=selector.SelectSelectorMode.DROPDOWN,
+                    )
+                ),
                 vol.Required(
                     CONF_WEBRTC, default=current.get(CONF_WEBRTC, False)
                 ): selector.BooleanSelector(),
