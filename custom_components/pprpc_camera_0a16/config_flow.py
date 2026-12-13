@@ -1,3 +1,4 @@
+# Local 0A16 build uses a bundled aiopprpc with JPEG reassembly.
 """Config flow to configure the PPRPC Camera integration.
 
 There are no credentials anywhere in this flow: LanAuth uses a single-use
@@ -11,7 +12,7 @@ from __future__ import annotations
 from typing import Any
 
 import voluptuous as vol
-from aiopprpc import find_device
+from ._aiopprpc import find_device
 from homeassistant.config_entries import (
     SOURCE_RECONFIGURE,
     SOURCE_USER,

@@ -1,10 +1,11 @@
+# Local 0A16 build uses a bundled aiopprpc with JPEG reassembly.
 """Background UDP discovery for PPRPC cameras."""
 
 import asyncio
 from ipaddress import ip_address, ip_network
 from typing import List
 
-from aiopprpc import DeviceDescriptor, Discovery
+from ._aiopprpc import DeviceDescriptor, Discovery
 from homeassistant.components import network
 from homeassistant.config_entries import SOURCE_INTEGRATION_DISCOVERY
 from homeassistant.const import (
@@ -50,7 +51,7 @@ async def async_start_discovery(hass: HomeAssistant) -> None:
     # Track the task so it can be cancelled on shutdown instead of running
     # forever detached.
     task = hass.async_create_background_task(
-        discovery_loop(), name="pprpc_camera discovery"
+        discovery_loop(), name="pprpc_camera_0a16 discovery"
     )
     hass.data.setdefault(DOMAIN, {})["_discovery_task"] = task
 

@@ -1,7 +1,8 @@
+# Local 0A16 build uses a bundled aiopprpc with JPEG reassembly.
 """The PPRPC IP Camera integration (XC Things FT04 and friends, fully local)."""
 
 import voluptuous as vol
-from aiopprpc import AuthError, NotConnectedError
+from ._aiopprpc import AuthError, NotConnectedError
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
     CONF_DISCOVERY,
@@ -63,7 +64,7 @@ CONFIG_SCHEMA = vol.Schema(
 """
 configuration.yaml example:
 
-pprpc_camera:
+pprpc_camera_0a16:
     discovery:
         enabled: true
         duration: 10    # seconds to listen for devices during each discovery

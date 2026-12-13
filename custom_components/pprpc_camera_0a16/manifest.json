@@ -1,0 +1,20 @@
+{
+  "domain": "pprpc_camera_0a16",
+  "name": "PPRPC Camera 0A16",
+  "codeowners": [],
+  "config_flow": true,
+  "dependencies": [
+    "ffmpeg"
+  ],
+  "documentation": "https://github.com/Anatoli4-dot/pprpc-camera-0a16",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/Anatoli4-dot/pprpc-camera-0a16/issues",
+  "loggers": [
+    "custom_components.pprpc_camera_0a16._aiopprpc"
+  ],
+  "requirements": [
+    "aiohttp",
+    "pycryptodome"
+  ],
+  "version": "0.1.1"
+}

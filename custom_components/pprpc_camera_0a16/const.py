@@ -3,7 +3,7 @@ from typing import Final
 
 from homeassistant.const import Platform
 
-DOMAIN: Final = "pprpc_camera"
+DOMAIN: Final = "pprpc_camera_0a16"
 PLATFORMS: Final = [Platform.CAMERA]
 
 LOGGER = logging.getLogger(__package__)

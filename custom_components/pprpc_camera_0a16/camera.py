@@ -1,3 +1,4 @@
+# Local 0A16 build uses a bundled aiopprpc with JPEG reassembly.
 """The PPRPC camera entity: MJPEG stream plus PTZ/reboot/talk services."""
 
 from __future__ import annotations
@@ -5,7 +6,7 @@ from __future__ import annotations
 import asyncio
 from functools import cached_property
 
-import aiopprpc
+from . import _aiopprpc as aiopprpc
 import voluptuous as vol
 from aiohttp import web
 from homeassistant.components.camera import (

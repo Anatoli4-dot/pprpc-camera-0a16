@@ -1,3 +1,4 @@
+# Local 0A16 build uses a bundled aiopprpc with JPEG reassembly.
 """PPRPC device abstraction.
 
 Mirrors the sibling pppp_camera integration: a refcounted connect()/close()
@@ -19,7 +20,7 @@ import contextlib
 from collections import deque
 from collections.abc import Callable
 
-import aiopprpc
+from . import _aiopprpc as aiopprpc
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, Platform
 from homeassistant.core import HomeAssistant, callback

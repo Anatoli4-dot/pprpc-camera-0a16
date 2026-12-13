@@ -1,12 +1,12 @@
 reboot:
   target:
     entity:
-      integration: pprpc_camera
+      integration: pprpc_camera_0a16
       domain: camera
 talk:
   target:
     entity:
-      integration: pprpc_camera
+      integration: pprpc_camera_0a16
       domain: camera
   fields:
     media:
@@ -16,7 +16,7 @@ talk:
 ptz:
   target:
     entity:
-      integration: pprpc_camera
+      integration: pprpc_camera_0a16
       domain: camera
   fields:
     tilt:

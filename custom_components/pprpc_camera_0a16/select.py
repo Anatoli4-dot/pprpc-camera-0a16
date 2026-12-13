@@ -1,3 +1,4 @@
+# Local 0A16 build uses a bundled aiopprpc with JPEG reassembly.
 """Configuration selects for PPRPC cameras: flip, IR-cut, night light, motion.
 
 Each select maps a wire enum to option strings via the enum's own member
@@ -14,7 +15,7 @@ from dataclasses import dataclass
 from enum import IntEnum
 from typing import Any
 
-from aiopprpc import FlipMode, IRCutMode, MotionSensitivity, NightLightMode
+from ._aiopprpc import FlipMode, IRCutMode, MotionSensitivity, NightLightMode
 from homeassistant.components.select import SelectEntity, SelectEntityDescription
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
