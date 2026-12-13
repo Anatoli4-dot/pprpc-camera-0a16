@@ -131,6 +131,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
     ]
 
     await hass.config_entries.async_forward_entry_setups(config_entry, device.platforms)
+    device.start_publisher()
 
     # PPRPCDevice.async_setup() already registers an options-update listener
     # that reloads the entry, so don't register a second one here.

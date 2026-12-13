@@ -34,11 +34,14 @@ from .config_helpers import (
     get_status_poll_interval,
 )
 from .const import (
+    CONF_RTSP_URL,
     DOMAIN,
     LOGGER,
     POLL_GROUP_INFO,
     POLL_GROUP_STATUS,
 )
+from .rtsp import publish_forever
+from .video import VideoSource
 
 
 class PPRPCDevice:
@@ -54,6 +57,8 @@ class PPRPCDevice:
         self.platforms: list[Platform] = []
 
         self._connected_num = 0
+        self.video = VideoSource(self)
+        self._publisher: asyncio.Task | None = None
 
         # Connection lifecycle: serialize connect/close and keep the session
         # warm for a short idle window so back-to-back operations reuse it.
@@ -124,11 +129,12 @@ class PPRPCDevice:
             if not self.device.is_connected:
                 try:
                     await self.device.connect()
-                except Exception:
+                except (Exception, asyncio.CancelledError):
                     # ensure_connected() skips close() when connect() raises, so
                     # roll back the reference we just took to avoid leaking it.
                     self._connected_num -= 1
                     self._set_available(False)
+                    await self.device.close()
                     raise
             self._set_available(True)
 
@@ -193,9 +199,25 @@ class PPRPCDevice:
         self._start_polling()
         self.config_entry.async_on_unload(self._stop_polling)
 
+    def start_publisher(self) -> None:
+        """Start only after HA has finished loading the camera platforms."""
+        url = self.config_entry.options.get(CONF_RTSP_URL)
+        if url:
+            from homeassistant.components.ffmpeg import get_ffmpeg_manager
+
+            binary = get_ffmpeg_manager(self.hass).binary
+            self._publisher = self.hass.async_create_background_task(
+                publish_forever(self.video, binary, url), f"{DOMAIN} RTSP publisher"
+            )
+
     async def async_stop(self, event=None):
         """Shut it all down."""
         self._stop_polling()
+        if self._publisher:
+            self._publisher.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._publisher
+            self._publisher = None
         async with self._lock:
             self._cancel_idle_unload()
             self._connected_num = 0

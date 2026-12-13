@@ -1,0 +1,84 @@
+"""Optional loopback test with go2rtc, FFmpeg and an artificial moving scene."""
+
+import asyncio
+from contextlib import asynccontextmanager, suppress
+from io import BytesIO
+import json
+import os
+from pathlib import Path
+import shutil
+import socket
+import unittest
+
+from PIL import Image, ImageDraw
+import yaml
+
+from custom_components.pprpc_camera_0a16.rtsp import publish_forever
+from custom_components.pprpc_camera_0a16.video import stamp_jpeg
+
+
+class MovingScene:
+    @asynccontextmanager
+    async def view(self):
+        yield self
+
+    async def next_jpeg(self):
+        await asyncio.sleep(0.1)
+        image = Image.new("RGB", (640, 480), "#aabbcc")
+        x = int(asyncio.get_running_loop().time() * 200) % 560
+        ImageDraw.Draw(image).rectangle((x, 150, x + 80, 350), fill="navy")
+        data = BytesIO()
+        image.save(data, "JPEG")
+        return await asyncio.to_thread(stamp_jpeg, data.getvalue(), "2026-12-13 12:34:56")
+
+
+@unittest.skipUnless(os.getenv("GO2RTC") and shutil.which("ffmpeg"), "set GO2RTC to a binary")
+class RtspTest(unittest.IsolatedAsyncioTestCase):
+    async def test_publish_and_resume(self):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            address = "127.0.0.1:%d" % s.getsockname()[1]
+        example = Path(__file__).parents[1] / "examples" / "frigate.yaml"
+        cfg = yaml.safe_load(example.read_text())
+        stream = cfg["cameras"]["pprpc_0a16"]["ffmpeg"]["inputs"][0]["path"]
+        url = stream.replace("127.0.0.1:8554", address)
+        config = json.dumps({
+            "api": {"listen": ""}, "webrtc": {"listen": ""},
+            "rtsp": {"listen": address}, "streams": cfg["go2rtc"]["streams"],
+        })
+        task = None
+        try:
+            for attempt in range(2):
+                server = await asyncio.create_subprocess_exec(
+                    os.environ["GO2RTC"], "-c", config,
+                )
+                try:
+                    await asyncio.sleep(0.5)
+                    self.assertIsNone(server.returncode)
+                    if task is None:
+                        task = asyncio.create_task(publish_forever(MovingScene(), "ffmpeg", url))
+                    await asyncio.sleep(4 if attempt else 1.5)
+                    reader = await asyncio.create_subprocess_exec(
+                        "ffmpeg", "-v", "error", "-rtsp_transport", "tcp",
+                        "-c:v", "h264", "-i", url, "-frames:v", "6", "-f", "framemd5", "-",
+                        stdout=asyncio.subprocess.PIPE,
+                    )
+                    try:
+                        data, _ = await asyncio.wait_for(reader.communicate(), 12)
+                    finally:
+                        if reader.returncode is None:
+                            reader.kill()
+                            await reader.wait()
+                    self.assertEqual(reader.returncode, 0)
+                    hashes = [line.split(b",")[-1] for line in data.splitlines() if not line.startswith(b"#")]
+                    self.assertEqual(len(hashes), 6)
+                    self.assertGreater(len(set(hashes)), 1)
+                finally:
+                    if server.returncode is None:
+                        server.terminate()
+                    await server.wait()
+        finally:
+            if task:
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task

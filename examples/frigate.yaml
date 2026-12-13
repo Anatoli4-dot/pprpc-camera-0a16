@@ -1,0 +1,19 @@
+# Додайте ці записи до відповідних розділів конфігурації Frigate.
+# У Home Assistant вкажіть rtsp://IP_СЕРВЕРА_FRIGATE:8554/pprpc_0a16
+go2rtc:
+  streams:
+    pprpc_0a16: []
+
+cameras:
+  pprpc_0a16:
+    enabled: true
+    ffmpeg:
+      inputs:
+        - path: rtsp://127.0.0.1:8554/pprpc_0a16
+          input_args: preset-rtsp-restream
+          roles: [detect, record]
+    detect:
+      enabled: true
+      fps: 5
+    record:
+      enabled: false

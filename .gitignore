@@ -1,6 +1,8 @@
 .vscode
 .vs
 .idea
+.serena/
+dist/*.zip
 .venv
 venv
 __pycache__

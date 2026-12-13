@@ -34,11 +34,14 @@ from .config_helpers import (
 from .const import (
     CONF_IDLE_DISCONNECT_DELAY,
     CONF_INFO_POLL_INTERVAL,
+    CONF_RTSP_URL,
     CONF_STATUS_POLL_INTERVAL,
+    CONF_TIMESTAMP,
     DOMAIN,
     LOGGER,
     SOURCE_DISCOVERY_CONFIRM,
 )
+from .rtsp import validate_rtsp_url
 
 
 @callback
@@ -215,22 +218,36 @@ class PPRPCCameraOptionsFlowHandler(OptionsFlowWithReload):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Manage PPRPC Camera options."""
+        errors = {}
         if user_input is not None:
             # Merge over the existing options so the host is preserved.
             options = {**self.config_entry.options, **user_input}
-            return self.async_create_entry(title="", data=options)
+            try:
+                options[CONF_RTSP_URL] = validate_rtsp_url(user_input.get(CONF_RTSP_URL, ""))
+            except vol.Invalid:
+                errors[CONF_RTSP_URL] = "invalid_rtsp_url"
+            else:
+                return self.async_create_entry(title="", data=options)
 
-        current_delay = self.config_entry.options.get(
+        current = user_input if user_input is not None else self.config_entry.options
+        current_delay = current.get(
             CONF_IDLE_DISCONNECT_DELAY, get_idle_disconnect_delay(self.hass)
         )
-        current_poll = self.config_entry.options.get(
+        current_poll = current.get(
             CONF_STATUS_POLL_INTERVAL, get_status_poll_interval(self.hass)
         )
-        current_info_poll = self.config_entry.options.get(
+        current_info_poll = current.get(
             CONF_INFO_POLL_INTERVAL, get_info_poll_interval(self.hass)
         )
         schema = vol.Schema(
             {
+                vol.Required(
+                    CONF_TIMESTAMP, default=current.get(CONF_TIMESTAMP, True)
+                ): selector.BooleanSelector(),
+                vol.Optional(
+                    CONF_RTSP_URL,
+                    description={"suggested_value": current.get(CONF_RTSP_URL, "")},
+                ): selector.TextSelector(),
                 vol.Optional(
                     CONF_IDLE_DISCONNECT_DELAY, default=current_delay
                 ): selector.NumberSelector(
@@ -254,4 +271,4 @@ class PPRPCCameraOptionsFlowHandler(OptionsFlowWithReload):
                 ),
             }
         )
-        return self.async_show_form(step_id="init", data_schema=schema)
+        return self.async_show_form(step_id="init", data_schema=schema, errors=errors)

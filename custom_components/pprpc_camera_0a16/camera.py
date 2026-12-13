@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from functools import cached_property
 
 from . import _aiopprpc as aiopprpc
@@ -97,9 +96,6 @@ class PPRPCCamera(PPRPCBaseEntity, Camera):
         Camera.__init__(self)
 
         self._attr_unique_id = f"{self.device.dev_id}_camera"
-        # True while explicitly turned on via camera.turn_on, which holds a
-        # connection reference open so streaming persists until turned off.
-        self._stream_hold = False
 
     async def async_added_to_hass(self) -> None:
         """Subscribe to availability (base) and streaming-state updates."""
@@ -118,19 +114,11 @@ class PPRPCCamera(PPRPCBaseEntity, Camera):
 
     async def async_turn_on(self) -> None:
         """Start streaming and keep the session open until turned off."""
-        if not self._stream_hold:
-            # Hold a connection reference so the session isn't idle-closed.
-            await self.device.connect()
-            self._stream_hold = True
-        await self.device.device.start_video()
+        await self.device.video.set_hold(True)
 
     async def async_turn_off(self) -> None:
-        """Stop streaming and release the held session."""
-        if self.device.device.is_connected and self.device.device.is_video_requested:
-            await self.device.device.stop_video()
-        if self._stream_hold:
-            self._stream_hold = False
-            await self.device.close()
+        """Release the explicit hold without disconnecting other viewers."""
+        await self.device.video.set_hold(False)
 
     @cached_property
     def use_stream_for_stills(self) -> bool:
@@ -141,60 +129,37 @@ class PPRPCCamera(PPRPCBaseEntity, Camera):
         self, width: int | None = None, height: int | None = None
     ) -> bytes | None:
         """Return a still image response from the camera."""
-        LOGGER.debug("Getting camera image")
-        async with self.device.ensure_connected():
-            video_streaming = self.device.device.is_video_requested
-
-            if not video_streaming:
-                await self.device.device.start_video()
-            image_frame = await self.device.device.get_video_frame()
-            if not video_streaming:
-                await self.device.device.stop_video()
-        return image_frame and image_frame.data
+        try:
+            async with self.device.video.view() as video:
+                return await video.next_jpeg()
+        except (TimeoutError, aiopprpc.PPRPCError) as err:
+            LOGGER.warning("Camera snapshot failed: %r", err)
+            return None
 
     async def handle_async_mjpeg_stream(
         self, request: web.Request
-    ) -> web.StreamResponse | None:
-        """Generate an HTTP MJPEG stream from the camera."""
-        async with self.device.ensure_connected():
-            if not self.device.device.is_video_requested:
-                await self.device.device.start_video()
-
-            response = web.StreamResponse()
-            boundary = "--frame" + uuid.random_uuid_hex()
-            response.content_type = f"multipart/x-mixed-replace; boundary={boundary}"
-            response.content_length = 1000000000000
+    ) -> web.StreamResponse:
+        """Stream complete multipart JPEG parts until the viewer disconnects."""
+        async with self.device.video.view() as video:
+            boundary = "frame" + uuid.random_uuid_hex()
+            response = web.StreamResponse(headers={
+                "Content-Type": f"multipart/x-mixed-replace; boundary={boundary}",
+                "Cache-Control": "no-store",
+            })
             await response.prepare(request)
-
             try:
                 while True:
-                    try:
-                        frame = await asyncio.wait_for(
-                            self.device.device.get_video_frame(), timeout=10
-                        )
-                    except asyncio.TimeoutError:
-                        LOGGER.warning("Error getting video frame: Timeout")
-                        break
-                    except aiopprpc.NotConnectedError as err:
-                        LOGGER.warning("Error getting video frame: %s", err)
-                        break
-                    if not frame:
-                        LOGGER.warning("Error getting video frame: empty frame")
-                        break
-                    header = f"--{boundary}\r\n".encode()
-                    header += b"Content-Length: %d\r\n" % len(frame.data)
-                    header += b"Content-Type: image/jpeg\r\n\r\n"
-
-                    try:
-                        await response.write(header)
-                        await response.write(frame.data)
-                    except (TimeoutError, ConnectionResetError):
-                        break
-            finally:
-                LOGGER.debug("%s camera stream closed", self.name)
-        # Return outside the `finally` so a CancelledError raised when the
-        # client disconnects propagates instead of being swallowed by `return`.
-        return response
+                    jpeg = await video.next_jpeg()
+                    header = (
+                        f"--{boundary}\r\nContent-Type: image/jpeg\r\n"
+                        f"Content-Length: {len(jpeg)}\r\n\r\n"
+                    ).encode()
+                    await response.write(header + jpeg + b"\r\n")
+            except ConnectionError:
+                pass
+            except (TimeoutError, aiopprpc.PPRPCError) as err:
+                LOGGER.warning("Camera stream interrupted: %r", err)
+            return response
 
     async def async_perform_ptz(self, pan=None, tilt=None) -> None:
         """Perform a PTZ step on the camera.

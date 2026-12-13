@@ -604,14 +604,15 @@ class Session(PacketQueueMixin, MediaQueueMixin):
         """
         now_ms = int(time.time() * 1000)
         body = pb_varint(1, now_ms) + pb_varint(2, max(0, int(self._ack_rtt_ms)))
-        if self.last_av_seq is not None:
-            body += pb_varint(4, self.last_av_seq)
+        sequence = self.last_av_seq
+        if sequence is not None:
+            body += pb_varint(4, sequence)
         started = time.monotonic()
         await self.send_command(Commands.CONN_HB, body, timeout=AV_ACK_TIMEOUT_SEC)
         # The camera answers {1: echo, 2: 20, 3: ts}; the round trip is what we
         # report in field 2 next time, the way the app reports its own.
         self._ack_rtt_ms = (time.monotonic() - started) * 1000
-        self.last_av_ack = self.last_av_seq
+        self.last_av_ack = sequence
 
     async def _av_ack_loop(self):
         """Acknowledge received A/V continuously, as the app does.
@@ -803,7 +804,7 @@ class Session(PacketQueueMixin, MediaQueueMixin):
         if not session_key:
             raise AuthError('LanAuth returned no session key')
         self.session_key = session_key
-        self.log.info('Authenticated, session_key=%s', session_key)
+        self.log.info('Authenticated')
 
     async def _app_handshake(self):
         """The opening exchange every capture shows the app performing.
