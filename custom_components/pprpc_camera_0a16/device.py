@@ -28,6 +28,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.util import dt as dt_util
 
+from .audio import CameraAudio
 from .config_helpers import (
     get_idle_disconnect_delay,
     get_info_poll_interval,
@@ -35,6 +36,7 @@ from .config_helpers import (
 )
 from .const import (
     CONF_RTSP_URL,
+    CONF_RTSP_AUDIO,
     DOMAIN,
     LOGGER,
     POLL_GROUP_INFO,
@@ -58,6 +60,7 @@ class PPRPCDevice:
 
         self._connected_num = 0
         self.video = VideoSource(self)
+        self.audio = CameraAudio(self)
         self._publisher: asyncio.Task | None = None
 
         # Connection lifecycle: serialize connect/close and keep the session
@@ -206,8 +209,9 @@ class PPRPCDevice:
             from homeassistant.components.ffmpeg import get_ffmpeg_manager
 
             binary = get_ffmpeg_manager(self.hass).binary
+            audio = self.audio if self.config_entry.options.get(CONF_RTSP_AUDIO) else None
             self._publisher = self.hass.async_create_background_task(
-                publish_forever(self.video, binary, url), f"{DOMAIN} RTSP publisher"
+                publish_forever(self.video, binary, url, audio), f"{DOMAIN} RTSP publisher"
             )
 
     async def async_stop(self, event=None):
@@ -397,20 +401,7 @@ class PPRPCDevice:
         """
         from homeassistant.components.ffmpeg import get_ffmpeg_manager
 
-        async with self.ensure_connected():
-            device = self.device
-
-            # Open the uplink before spawning anything: a camera that refuses
-            # (SpeakStart timing out or erroring, session lost) leaves nothing
-            # to clean up this way. Spawning ffmpeg first leaked the process
-            # and its stderr drain whenever start_talk() failed.
-            try:
-                await device.start_talk()
-            except aiopprpc.PPRPCError as err:
-                raise HomeAssistantError(
-                    f"Could not open talk-back on the camera: {err}"
-                ) from err
-
+        async with self.ensure_connected(), self.audio.talk() as device:
             # Drain stderr concurrently, keeping only the tail. ffmpeg blocks
             # once the pipe buffer fills, and when it can't fetch the URL its
             # diagnostics are the only clue -- discarding them turns every
@@ -447,10 +438,6 @@ class PPRPCDevice:
                     # Pace by how much audio this chunk actually represents.
                     await asyncio.sleep(chunk_seconds * len(pcm) / chunk_bytes)
             finally:
-                # The session may have died mid-stream; a failing SpeakStop
-                # must not mask the original error or skip the ffmpeg cleanup.
-                with contextlib.suppress(aiopprpc.PPRPCError):
-                    await device.stop_talk()
                 if proc is not None and proc.returncode is None:
                     with contextlib.suppress(ProcessLookupError):
                         proc.terminate()

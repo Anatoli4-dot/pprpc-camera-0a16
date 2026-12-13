@@ -14,7 +14,8 @@
   ],
   "requirements": [
     "aiohttp",
+    "aiortc==1.17.2",
     "pycryptodome"
   ],
-  "version": "0.2.0"
+  "version": "0.3.0"
 }

@@ -32,6 +32,28 @@ stops video. In a Picture Entity card, set `camera_view: live` for continuous vi
 when the frame is processed, independently of the camera clock. Turn it off in
 the integration options to pass the original JPEG through without re-encoding.
 
+## Audio and video quality
+
+Both audio options are off by default. Configure them separately in
+**Settings → Devices & services → PPRPC Camera 0A16 → Configure**.
+
+- **WebRTC with audio and talk-back** switches the Home Assistant live player
+  to native WebRTC. Start on the same LAN. For the microphone button, enable
+  [Two-way audio](https://www.home-assistant.io/integrations/camera/#two-way-audio)
+  under **Settings → System → Labs** on supported HA versions, open HA over
+  HTTPS and allow microphone access. Select **Start talking** in live view.
+  Older frontends may only play audio. Disable WebRTC to return to MJPEG.
+  The local peer uses no external relay. TTS and viewers share one speaker.
+- **RTSP audio** sends continuous AAC audio from the camera microphone to the
+  configured receiver together with H.264. This is one-way. Use HA WebRTC
+  for talk-back. Check Frigate recording audio settings separately.
+
+The camera diagnostics show the source JPEG resolution, frame rate and video
+bitrate before transcoding. Allow up to 20 seconds of continuous viewing.
+The tested 0A16 reported a 640×480 MJPEG stream at 10 fps. No working HD mode
+has been verified. The RTSP encoder uses CRF 18 to preserve more source detail
+at the cost of additional bandwidth and storage.
+
 ## Frigate and RTSP
 
 1. Merge [the example](examples/frigate.yaml) into the existing Frigate
@@ -47,7 +69,7 @@ the integration options to pass the original JPEG through without re-encoding.
 
 Home Assistant runs FFmpeg with libx264 continuously while the destination is
 set. This costs CPU and keeps the camera active even with no dashboard open.
-Clear the URL and save to stop publishing. The stream is video only. No ONVIF
+Clear the URL and save to stop publishing. Audio is optional. No ONVIF
 service is added. If the receiver restarts, the publisher retries automatically.
 
 Keep RTSP on a trusted network. For [authenticated go2rtc](https://docs.frigate.video/configuration/restream/#securing-restream-with-authentication),

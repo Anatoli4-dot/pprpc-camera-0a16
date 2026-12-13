@@ -31,6 +31,8 @@ CONF_STATUS_POLL_INTERVAL = "status_poll_interval"
 CONF_INFO_POLL_INTERVAL = "info_poll_interval"
 CONF_TIMESTAMP = "timestamp_overlay"
 CONF_RTSP_URL = "rtsp_publish_url"
+CONF_RTSP_AUDIO = "rtsp_audio"
+CONF_WEBRTC = "webrtc"
 
 # Poll groups. Entities register the group they read from when they are added
 # to Home Assistant, and a group is only polled while something is actually

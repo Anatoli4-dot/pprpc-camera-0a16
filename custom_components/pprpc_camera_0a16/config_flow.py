@@ -34,9 +34,11 @@ from .config_helpers import (
 from .const import (
     CONF_IDLE_DISCONNECT_DELAY,
     CONF_INFO_POLL_INTERVAL,
+    CONF_RTSP_AUDIO,
     CONF_RTSP_URL,
     CONF_STATUS_POLL_INTERVAL,
     CONF_TIMESTAMP,
+    CONF_WEBRTC,
     DOMAIN,
     LOGGER,
     SOURCE_DISCOVERY_CONFIRM,
@@ -243,6 +245,12 @@ class PPRPCCameraOptionsFlowHandler(OptionsFlowWithReload):
             {
                 vol.Required(
                     CONF_TIMESTAMP, default=current.get(CONF_TIMESTAMP, True)
+                ): selector.BooleanSelector(),
+                vol.Required(
+                    CONF_WEBRTC, default=current.get(CONF_WEBRTC, False)
+                ): selector.BooleanSelector(),
+                vol.Required(
+                    CONF_RTSP_AUDIO, default=current.get(CONF_RTSP_AUDIO, False)
                 ): selector.BooleanSelector(),
                 vol.Optional(
                     CONF_RTSP_URL,

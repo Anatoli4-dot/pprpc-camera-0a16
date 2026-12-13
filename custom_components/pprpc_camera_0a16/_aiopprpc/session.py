@@ -32,6 +32,7 @@ from .const import (
     EVENT_KIND_DEVICE_ONLINE,
     EVENT_NAMES,
     FLASHLIGHT_TOGGLE_PAYLOAD,
+    MEDIA_FORMAT_ALAW,
     MEDIA_FORMAT_MJPEG,
     MEDIA_FORMAT_PCM,
     PREFIX,
@@ -130,6 +131,19 @@ class State(Enum):
     DISCONNECTED = 0
     CONNECTING = 1
     CONNECTED = 2
+
+
+def _alaw_sample(byte):
+    """ITU G.711 A-law to a signed little-endian 16-bit sample."""
+    value = byte ^ 0x55
+    exponent = (value >> 4) & 7
+    magnitude = ((value & 15) << 4) + 8
+    if exponent:
+        magnitude = (magnitude + 256) << (exponent - 1)
+    return (magnitude if value & 128 else -magnitude).to_bytes(2, "little", signed=True)
+
+
+_ALAW = tuple(_alaw_sample(i) for i in range(256))
 
 
 class SharedFrameBuffer:
@@ -234,6 +248,7 @@ class MediaQueueMixin:
         self.audio_buffer = AudioQueue()
         self.process_media_task = None
         self.video_frames = 0
+        self.video_bytes = 0
         self.audio_frames = 0
 
     async def process_media_queue(self):
@@ -317,6 +332,7 @@ class Session(PacketQueueMixin, MediaQueueMixin):
         self.is_talking = False
         self.video_stale_at = None
         self.audio_params = {'sample_rate': 8000, 'bits': 16, 'channels': 1}
+        self.audio_listeners = set()
         self.video_params = {}
         self._jpeg_fragments: _JPEGFragments | None = None
 
@@ -361,6 +377,7 @@ class Session(PacketQueueMixin, MediaQueueMixin):
         }
         self._media_handlers = {
             MEDIA_FORMAT_MJPEG: self._handle_video_packet,
+            MEDIA_FORMAT_ALAW: self._handle_audio_packet,
             MEDIA_FORMAT_PCM: self._handle_audio_packet,
         }
 
@@ -770,6 +787,7 @@ class Session(PacketQueueMixin, MediaQueueMixin):
         self._recovery_rung = 0
         self._recovery_at = None
         self.video_frames += 1
+        self.video_bytes += end + 2 - start
         await self.frame_buffer.publish(VideoFrame(idx=packet.sequence, data=body[start:end + 2]))
 
     async def _handle_audio_packet(self, packet: AVPacket):
@@ -777,12 +795,19 @@ class Session(PacketQueueMixin, MediaQueueMixin):
         if not body:
             self.av_undecodable += 1
             return
+        if packet.media_format == MEDIA_FORMAT_ALAW:
+            body = b"".join(map(_ALAW.__getitem__, body))
         self.last_audio_at = datetime.datetime.now()
         self.audio_stale_at = None
         self.audio_frames += 1
-        await self.audio_buffer.publish(
-            AudioFrame(idx=packet.sequence, data=body,
-                       sample_rate=self.audio_params.get('sample_rate', 8000)))
+        frame = AudioFrame(idx=packet.sequence, data=body,
+                           sample_rate=self.audio_params.get('sample_rate', 8000))
+        if not self.audio_listeners:
+            await self.audio_buffer.publish(frame)
+        for queue in self.audio_listeners:
+            if queue.full():
+                queue.get_nowait()
+            queue.put_nowait(frame.data)
 
     async def get_video_frame(self):
         return await self.frame_buffer.get()
@@ -1110,6 +1135,7 @@ class Session(PacketQueueMixin, MediaQueueMixin):
         # RESP {5: 121(PCM), 6: rate, 7: bits, 8: channels}
         fields = await self.send_command(Commands.AUDIO_PLAY)
         self.audio_params = {
+            'format': fields.get(5, MEDIA_FORMAT_PCM),
             'sample_rate': fields.get(6, 8000),
             'bits': fields.get(7, 16),
             'channels': fields.get(8, 1),

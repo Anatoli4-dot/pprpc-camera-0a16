@@ -7,6 +7,7 @@ from functools import cached_property
 
 from . import _aiopprpc as aiopprpc
 import voluptuous as vol
+from homeassistant.components import camera as ha_camera
 from aiohttp import web
 from homeassistant.components.camera import (
     Camera,
@@ -19,7 +20,8 @@ from homeassistant.components.media_player import (
     async_process_play_media_url,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv, entity_platform
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -29,6 +31,7 @@ from .const import (
     ATTR_MEDIA,
     ATTR_PAN,
     ATTR_TILT,
+    CONF_WEBRTC,
     DIR_DOWN,
     DIR_LEFT,
     DIR_RIGHT,
@@ -41,6 +44,7 @@ from .const import (
 )
 from .device import PPRPCDevice
 from .entity import PPRPCBaseEntity
+from .webrtc import Peer
 
 # Value produced by the `media` selector in the talk service.
 MEDIA_SELECTOR_SCHEMA = vol.Schema(
@@ -96,6 +100,34 @@ class PPRPCCamera(PPRPCBaseEntity, Camera):
         Camera.__init__(self)
 
         self._attr_unique_id = f"{self.device.dev_id}_camera"
+        self._peers: dict[str, Peer] = {}
+        if device.config_entry.options.get(CONF_WEBRTC):
+            self._attr_supported_features |= CameraEntityFeature.STREAM
+            if hasattr(ha_camera, "CameraEntityCapabilities"):
+                self._attr_camera_entity_capabilities = ha_camera.CameraEntityCapabilities(
+                    two_way_audio=True
+                )
+
+    async def async_handle_async_webrtc_offer(self, offer_sdp, session_id, send_message):
+        if not self.supported_features & CameraEntityFeature.STREAM:
+            return await super().async_handle_async_webrtc_offer(offer_sdp, session_id, send_message)
+        peer = Peer(self.device, lambda: self._peers.pop(session_id, None))
+        self._peers[session_id] = peer
+        await peer.answer(offer_sdp, send_message)
+
+    async def async_on_webrtc_candidate(self, session_id, candidate):
+        if peer := self._peers.get(session_id):
+            await peer.candidate(candidate)
+
+    @callback
+    def close_webrtc_session(self, session_id):
+        if peer := self._peers.get(session_id):
+            peer.request_close()
+
+    async def async_will_remove_from_hass(self):
+        for peer in list(self._peers.values()):
+            await peer.close()
+        await super().async_will_remove_from_hass()
 
     async def async_added_to_hass(self) -> None:
         """Subscribe to availability (base) and streaming-state updates."""
@@ -192,4 +224,7 @@ class PPRPCCamera(PPRPCBaseEntity, Camera):
         # media_source hands back a signed but *relative* URL
         # ("/media/local/x.mp3?authSig=..."); ffmpeg needs an absolute one.
         media_id = async_process_play_media_url(self.hass, media_id)
-        await self.device.async_talk(media_id)
+        try:
+            await self.device.async_talk(media_id)
+        except aiopprpc.PPRPCError as err:
+            raise HomeAssistantError(f"Camera talk-back failed: {err}") from err

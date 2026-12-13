@@ -24,7 +24,7 @@ def stamp_jpeg(data: bytes, label: str) -> bytes:
         draw = ImageDraw.Draw(image)
         draw.text((8, 6), label, font=font, fill="white", stroke_width=2, stroke_fill="black")
         output = BytesIO()
-        image.save(output, "JPEG", quality=90)
+        image.save(output, "JPEG", quality=95)
         return output.getvalue()
 
 

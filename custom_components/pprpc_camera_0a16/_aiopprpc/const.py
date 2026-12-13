@@ -302,6 +302,7 @@ UNREADABLE_DATAPOINTS = UNREADABLE_IOT_CMDS  # deprecated name, kept for callers
 
 #: Media formats in the AV packet's format byte (low 7 bits).
 MEDIA_FORMAT_MJPEG = 4
+MEDIA_FORMAT_ALAW = 21
 MEDIA_FORMAT_PCM = 121
 
 #: The A/V channel the camera streams its own video and audio on.

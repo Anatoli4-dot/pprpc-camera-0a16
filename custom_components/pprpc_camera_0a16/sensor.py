@@ -8,6 +8,12 @@ and refresh on the availability signal.
 from __future__ import annotations
 
 from collections.abc import Callable
+import asyncio
+from io import BytesIO
+from time import monotonic
+
+from PIL import Image
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from dataclasses import dataclass
 from typing import Any
 
@@ -119,6 +125,58 @@ SENSORS: tuple[PPRPCSensorEntityDescription, ...] = (
 )
 
 
+def _resolution(data: bytes) -> str:
+    with Image.open(BytesIO(data), formats=["JPEG"]) as img:
+        return f"{img.width}×{img.height}"
+
+
+async def _measure_video(device: PPRPCDevice) -> None:
+    """Measure original JPEG frames once per camera, independent of viewer count."""
+    previous = None
+    while True:
+        dev = device.device
+        session = dev.session if dev.is_connected and dev.is_video_requested else None
+        props = device.properties
+        changed = False
+        if session is not None:
+            now = monotonic()
+            current = (session, now, session.video_frames, session.video_bytes)
+            if previous and previous[0] is session:
+                elapsed = now - previous[1]
+                props["video_fps"] = round((current[2] - previous[2]) / elapsed, 1)
+                props["video_bitrate"] = round((current[3] - previous[3]) * 0.008 / elapsed)
+                changed = True
+            frame = session.frame_buffer.latest_frame
+            if frame:
+                try:
+                    props["resolution"] = await device.hass.async_add_executor_job(
+                        _resolution, frame.data
+                    )
+                    changed = True
+                except (ValueError, OSError):
+                    pass
+            previous = current
+        elif previous:
+            previous = None
+            props.update(video_fps=0, video_bitrate=0)
+            changed = True
+        if changed:
+            async_dispatcher_send(device.hass, device.signal_available)
+        await asyncio.sleep(10)
+
+
+VIDEO_SENSORS = tuple(
+    PPRPCSensorEntityDescription(
+        key=key, translation_key=key, native_unit_of_measurement=unit,
+        state_class=SensorStateClass.MEASUREMENT if unit else None,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda props, key=key: props.get(key),
+        supported_fn=lambda props: True,
+    )
+    for key, unit in (("resolution", None), ("video_fps", "fps"), ("video_bitrate", "kbit/s"))
+)
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     config_entry: ConfigEntry,
@@ -127,9 +185,11 @@ async def async_setup_entry(
     """Set up the PPRPC sensor platform."""
     device: PPRPCDevice = hass.data[DOMAIN][config_entry.unique_id]
     props = device.properties
+    task = hass.async_create_background_task(_measure_video(device), f"{DOMAIN} video stats")
+    config_entry.async_on_unload(task.cancel)
     async_add_entities(
         PPRPCSensor(device, description)
-        for description in SENSORS
+        for description in SENSORS + VIDEO_SENSORS
         if description.supported_fn(props)
     )
 

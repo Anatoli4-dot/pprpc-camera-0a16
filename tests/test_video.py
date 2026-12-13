@@ -13,6 +13,7 @@ from custom_components.pprpc_camera_0a16.camera import PPRPCCamera
 from custom_components.pprpc_camera_0a16.const import CONF_TIMESTAMP
 from custom_components.pprpc_camera_0a16.device import PPRPCDevice
 from custom_components.pprpc_camera_0a16.rtsp import validate_rtsp_url
+from custom_components.pprpc_camera_0a16.sensor import _measure_video
 from custom_components.pprpc_camera_0a16.video import stamp_jpeg
 
 
@@ -113,6 +114,33 @@ class TestVideo(unittest.IsolatedAsyncioTestCase):
         with Image.open(BytesIO(first)) as decoded:
             self.assertEqual(decoded.size, (640, 480))
             self.assertGreater(decoded.crop((0, 0, 300, 40)).convert("L").getextrema()[1], 200)
+
+    async def test_video_diagnostics(self):
+        buf = BytesIO()
+        Image.new("RGB", (640, 480)).save(buf, format="JPEG")
+        self.cam.frames.latest_frame = VideoFrame(1, buf.getvalue())
+        self.cam.properties = {}
+        self.cam.is_video_requested = True
+        self.cam.session = SimpleNamespace(video_frames=1, video_bytes=1000, frame_buffer=self.cam.frames)
+
+        async def tick(_):
+            if self.cam.session.video_frames == 1:
+                self.cam.session.video_frames += 100
+                self.cam.session.video_bytes += 1_500_000
+            else:
+                raise asyncio.CancelledError
+
+        module = "custom_components.pprpc_camera_0a16.sensor"
+        with (
+            patch(module + ".asyncio", SimpleNamespace(sleep=tick)),
+            patch(module + ".async_dispatcher_send"),
+            patch(module + ".monotonic", side_effect=[1, 11]),
+            self.assertRaises(asyncio.CancelledError),
+        ):
+            await _measure_video(self.device)
+        self.assertEqual(self.cam.properties, {
+            "resolution": "640×480", "video_fps": 10, "video_bitrate": 1200,
+        })
 
     def test_destinations(self):
         self.assertEqual(validate_rtsp_url(" "), "")
